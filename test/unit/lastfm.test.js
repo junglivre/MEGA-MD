@@ -22,13 +22,15 @@ describe('Last.fm Pro-plan shutdown', () => {
         expect(axios.get).not.toHaveBeenCalled();
     });
 
-    it('treats the "Pro Required" error (code 33) as disabled, not a generic failure', async () => {
-        axios.get.mockResolvedValueOnce({ data: { error: 33, message: 'Pro Required - ...' } });
+    it('treats the real-world "Pro Required" rejection (HTTP 403, code 33) as disabled, not a generic failure', async () => {
+        // Confirmed against the live API on 2026-12-03: Last.fm serves this
+        // as an HTTP 403, which axios rejects for (not a 200 with data.error).
+        axios.get.mockRejectedValueOnce({ response: { status: 403, data: { error: 33, message: 'Pro Required - ...' } } });
         await expect(validateLastFmUsername('someone')).rejects.toMatchObject({ code: 'DISABLED' });
     });
 
     it('also catches a Pro-required message without the documented code', async () => {
-        axios.get.mockResolvedValueOnce({ data: { error: 99, message: 'This method requires a Pro plan.' } });
+        axios.get.mockRejectedValueOnce({ response: { status: 403, data: { error: 99, message: 'This method requires a Pro plan.' } } });
         await expect(validateLastFmUsername('someone')).rejects.toMatchObject({ code: 'DISABLED' });
     });
 
