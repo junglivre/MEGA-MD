@@ -7,6 +7,7 @@ Todas as mudanças relevantes do MEGA-MD são registradas neste arquivo. O forma
 ### Added
 
 - Contexto operacional para agentes em `AGENTS.md`.
+- Scrobbling: `.listenbrainz`/`.lb`, `.setlistenbrainz`/`.lbset`, `.unsetlistenbrainz`/`.lbunset` (sem API key, capa resolvida via MusicBrainz → Deezer → thumbnail do YouTube) e `.statsfm`/`.sf`, `.setstatsfm`/`.sfset`, `.unsetstatsfm`/`.sfunset` (sem API key, capa real e contagem exata de reproduções). `.sftop`/`.topsf` lista o top 10 de faixas/artistas/álbuns/gêneros, por período. Portados do bot irmão PyMouse (Telegram).
 - Documentação local sanitizada do ambiente em `.env.md`, ignorada pelo Git e sem valores secretos.
 - Comandos de imagem `jooj`, `ojjo`, `ascii` e `triggered`, inspirados nos efeitos do LorittaBot e implementados localmente com Sharp.
 - Pipeline compartilhado para baixar fotos e figurinhas estáticas, limitar entradas e gerar efeitos sem APIs externas.
@@ -66,6 +67,7 @@ Todas as mudanças relevantes do MEGA-MD são registradas neste arquivo. O forma
 
 ### Fixed
 
+- `.lastfm`/`.setlastfm` avisam que o módulo foi desativado (em vez da mensagem genérica de "não configurado") quando o Last.fm exige plano Pro: desde 1º de dezembro de 2026 toda chamada de API falha com "Pro Required", mesmo com uma chave antiga configurada. Aponta para `.lb`/`.sf` no lugar.
 - `.warn` deixa de aceitar o próprio bot como alvo. Antes qualquer pessoa marcava o bot, e na 3ª advertência ele tentava se remover do grupo sozinho.
 - Figurinha animada em vídeo pesado cortava a animação (e o áudio junto) de 6 s para 3 s para caber no limite de tamanho do WhatsApp. Agora o corte vira mais compressão (fps/qualidade/bitrate menores), mantendo sempre os 6 s.
 - `.sticker` respondendo figurinha com som (ex.: `/s -s`) perdia o áudio: a citação do WhatsApp não traz o som. Agora o original é lido do histórico, e as figurinhas com som enviadas pelo bot também passam a ser gravadas nele.
