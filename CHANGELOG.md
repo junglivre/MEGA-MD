@@ -7,6 +7,7 @@ Todas as mudanças relevantes do MEGA-MD são registradas neste arquivo. O forma
 ### Added
 
 - Contexto operacional para agentes em `AGENTS.md`.
+- Recusa automática de convite de grupo recebido no PV do bot (card nativo ou link `chat.whatsapp.com`), com mensagem fixa e configurável (`GROUP_INVITE_GUARD`, `GROUP_INVITE_GUARD_MESSAGE`); não entra no grupo nem chama a API pra isso.
 - Scrobbling: `.listenbrainz`/`.lb`, `.setlistenbrainz`/`.lbset`, `.unsetlistenbrainz`/`.lbunset` (sem API key, capa resolvida via MusicBrainz → Deezer → thumbnail do YouTube) e `.statsfm`/`.sf`, `.setstatsfm`/`.sfset`, `.unsetstatsfm`/`.sfunset` (sem API key, capa real e contagem exata de reproduções). `.sftop`/`.topsf` lista o top 10 de faixas/artistas/álbuns/gêneros, por período. Portados do bot irmão PyMouse (Telegram).
 - Documentação local sanitizada do ambiente em `.env.md`, ignorada pelo Git e sem valores secretos.
 - Comandos de imagem `jooj`, `ojjo`, `ascii` e `triggered`, inspirados nos efeitos do LorittaBot e implementados localmente com Sharp.

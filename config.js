@@ -21,6 +21,10 @@ function parseChoice(name, allowed) {
 const defaultVisionChars = { small: 1200, medium: 2400, big: 4800 };
 const configuredChatTemperature = Number(process.env.GROQ_CHAT_TEMPERATURE);
 const configuredPackName = process.env.PACK_OWNER || process.env.PACKNAME || 'MEGA-MD';
+// Reply in the bot's private chat to a group invite (native card or a pasted
+// chat.whatsapp.com link) with a static refusal, instead of joining or
+// staying silent. On by default; GROUP_INVITE_GUARD=false turns it off.
+const defaultGroupInviteGuardMessage = '🚫 Este bot está restrito a entrar em grupos novos. Isso depende só de autorização direta do dono — fale com ele para resolver.';
 const config = {
     // Bot Identity
     botName: process.env.BOT_NAME || 'MEGA-MD',
@@ -43,6 +47,8 @@ const config = {
     newsletterServerMessageId: Number.isFinite(Number(process.env.NEWSLETTER_SERVER_MESSAGE_ID))
         ? Number(process.env.NEWSLETTER_SERVER_MESSAGE_ID)
         : -1,
+    groupInviteGuardEnabled: process.env.GROUP_INVITE_GUARD !== 'false',
+    groupInviteGuardMessage: process.env.GROUP_INVITE_GUARD_MESSAGE || defaultGroupInviteGuardMessage,
     // Links
     channelLink: process.env.CHANNEL_LINK || 'https://whatsapp.com/channel/0029VagJIAr3bbVBCpEkAM07',
     updateZipUrl: process.env.UPDATE_URL || 'https://github.com/junglivre/MEGA-MD/archive/refs/heads/main.zip',

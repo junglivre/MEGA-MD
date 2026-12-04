@@ -49,7 +49,7 @@ Variáveis importantes incluem:
 - IA: `GROQ_API_KEY`, `GROQ_CHAT_MODEL`, `GROQ_CHAT_RESPONSE_SIZE`, `GROQ_CHAT_MAX_TOKENS`, `GROQ_CHAT_TEMPERATURE`, `GROQ_CHAT_HISTORY_LIMIT`, `GROQ_CHAT_INSTRUCTIONS`, `GROQ_VISION_MODEL`, `GROQ_VISION_REASONING`, `GROQ_VISION_MAX_TOKENS`, `GROQ_VISION_MAX_CHARS`, `GROQ_TRANSCRIPTION_MODEL`.
 - Persistência: `DB_URL`, `MONGO_URL`, `POSTGRES_URL`, `MYSQL_URL`, `MAX_STORE_MESSAGES`, `STORE_WRITE_INTERVAL`.
 - Serviços: `LASTFM_API_KEY`, `QUOTE_API_URL`, `REMOVEBG_KEY`, `GIPHY_API_KEY`.
-- Operação: `PORT`, `BACKUP_ENABLED`, `BACKUP_INTERVAL`, `BACKUP_RETENTION`, `BACKUP_DIR`, `CLEANUP_INTERVAL`.
+- Operação: `PORT`, `BACKUP_ENABLED`, `BACKUP_INTERVAL`, `BACKUP_RETENTION`, `BACKUP_DIR`, `CLEANUP_INTERVAL`, `GROUP_INVITE_GUARD`, `GROUP_INVITE_GUARD_MESSAGE`.
 - Downloads via yt-dlp: `YOUTUBE_COOKIES_FILE`, `TIKTOK_COOKIES_FILE` (fallback estático; prefira `.dlcookies <site> set` no WhatsApp, que persiste via `lightweight_store`). Instagram e Twitter/X não usam cookies.
 
 Nunca imprima o conteúdo do `.env` real, sessão Baileys, banco ou tokens. Para auditoria, liste somente nomes de variáveis ou o estado `configurada/não configurada`. O `.env.md` pode ser lido como documentação, mas deve permanecer sanitizado.
@@ -78,12 +78,16 @@ O fluxo principal é, em termos gerais:
 
 1. Receber e registrar a mensagem.
 2. Normalizar remetente e alternativas PN/LID/JID.
-3. Processar eventos especiais, políticas e proteções.
+3. Processar eventos especiais, políticas e proteções (`.pmblocker`, convite de grupo recebido no PV — ver abaixo, etc.).
 4. Detectar prefixo a partir de `config.prefixes`.
 5. Resolver comando/alias e aplicar owner/admin/group/cooldown.
 6. Se não for comando, avaliar menções, respostas ao bot, chatbot e piadas internas.
 
 Não presuma que `participant`, `participantAlt`, `remoteJid` e `remoteJidAlt` terão sempre o mesmo formato. Em grupos, mantenha compatibilidade com PN, LID, JID com device suffix e IDs retornados pelo metadata.
+
+## Convite de grupo no PV
+
+`lib/groupInviteGuard.js` (`detectGroupInvite`) reconhece um convite de grupo recebido no PV do bot: card nativo (`groupInviteMessage`) ou link `chat.whatsapp.com/<código>` colado como texto. Checado em `lib/messageHandler.js` só fora de grupo, com remetente não-dono/sudo (`senderIsOwnerOrSudo`); o bot nunca chama `groupAcceptInvite`/`groupGetInviteInfo` pra isso, só responde com uma recusa fixa e para o processamento. `GROUP_INVITE_GUARD=false` desliga (ligado por padrão); `GROUP_INVITE_GUARD_MESSAGE` troca o texto (`config.groupInviteGuardMessage`), igual ao `.pmblocker setmsg` — não passa pelo i18n.
 
 ## Prefixos e textos de ajuda
 
