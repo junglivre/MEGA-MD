@@ -24,7 +24,7 @@ const configuredPackName = process.env.PACK_OWNER || process.env.PACKNAME || 'ME
 // Reply in the bot's private chat to a group invite (native card or a pasted
 // chat.whatsapp.com link) with a static refusal, instead of joining or
 // staying silent. On by default; GROUP_INVITE_GUARD=false turns it off.
-const defaultGroupInviteGuardMessage = '🚫 Este bot está restrito a entrar em grupos novos. Isso depende só de autorização direta do dono — fale com ele para resolver.';
+const defaultGroupInviteGuardMessage = '🚫 No momento, este bot não aceita convites para novos grupos. Exceções podem ser tratadas diretamente com o responsável do bot.';
 const config = {
     // Bot Identity
     botName: process.env.BOT_NAME || 'MEGA-MD',
