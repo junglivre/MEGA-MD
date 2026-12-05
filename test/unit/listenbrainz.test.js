@@ -67,6 +67,31 @@ describe('getListenBrainzTrack cover-art fallback chain', () => {
         expect(track).toMatchObject({ nowPlaying: false, image: 'https://deezer.example/cover.jpg' });
     });
 
+    it('falls back to Apple Music (iTunes Search) when Deezer has no match', async () => {
+        axios.get.mockImplementation(byUrl([
+            ['playing-now', { status: 200, data: { payload: { listens: [] } } }],
+            ['user/someone/listens', { status: 200, data: { payload: { listens: [{
+                track_metadata: { artist_name: 'Drake', track_name: 'Take Care', additional_info: {} }
+            }] } } }],
+            ['api.deezer.com/search', { data: { data: [] } }],
+            ['itunes.apple.com/search', { data: { results: [{ artistName: 'Drake', artworkUrl100: 'https://is1-ssl.mzstatic.com/cover/100x100bb.jpg' }] } }]
+        ]));
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://is1-ssl.mzstatic.com/cover/600x600bb.jpg');
+    });
+
+    it('rejects an Apple Music match for the wrong artist and falls through to YouTube', async () => {
+        axios.get.mockImplementation(byUrl([
+            ['playing-now', { status: 200, data: { payload: { listens: [{
+                track_metadata: { artist_name: 'Drake', track_name: 'Take Care', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } }
+            }] } } }],
+            ['api.deezer.com/search', { data: { data: [] } }],
+            ['itunes.apple.com/search', { data: { results: [{ artistName: 'Someone Else', artworkUrl100: 'https://is1-ssl.mzstatic.com/cover/100x100bb.jpg' }] } }]
+        ]));
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+    });
+
     it('falls back to the YouTube thumbnail as a last resort', async () => {
         axios.get.mockImplementation(byUrl([
             ['playing-now', { status: 200, data: { payload: { listens: [{
