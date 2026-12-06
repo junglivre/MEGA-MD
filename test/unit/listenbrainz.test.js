@@ -95,6 +95,37 @@ describe('getListenBrainzTrack cover-art fallback chain', () => {
         expect(deezerCalls).toBe(2);
     });
 
+    it('strips a "(part. X)" annotation before searching and comparing, not just before comparing', async () => {
+        // Real case (2026-12-06, same account/track as above): a later,
+        // historical listen for the same song carried "(part. Niink e G.A)"
+        // in track_name. Leaving that in the search query itself (not just
+        // the title comparison) made both Deezer and Apple Music return zero
+        // results, not merely a title mismatch.
+        const deezerQueries = [];
+        axios.get.mockImplementation((url, requestConfig) => {
+            if (!url)
+                return Promise.resolve({ status: 200, data: {} });
+            if (url.includes('playing-now'))
+                return Promise.resolve({ status: 200, data: { payload: { listens: [] } } });
+            if (url.includes('user/someone/listens')) {
+                return Promise.resolve({ status: 200, data: { payload: { listens: [{
+                    track_metadata: { artist_name: 'Supernova Ent, Veigh, NandaTsunami, Ghard', track_name: 'Tabuleiro (part. Niink e G.A)', additional_info: {} }
+                }] } } });
+            }
+            if (url.includes('api.deezer.com/search')) {
+                const q = requestConfig?.params?.q || '';
+                deezerQueries.push(q);
+                // Only a query without the "(part. ...)" suffix finds anything.
+                const hit = q.includes('(part') ? [] : [{ title: 'Tabuleiro', album: { cover_big: 'https://deezer.example/stripped.jpg' } }];
+                return Promise.resolve({ data: { data: hit } });
+            }
+            return Promise.reject({ response: { status: 404 } });
+        });
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://deezer.example/stripped.jpg');
+        expect(deezerQueries.some((q) => q.includes('(part'))).toBe(false);
+    });
+
     it('rejects a loose Deezer match for the wrong track title and falls through', async () => {
         axios.get.mockImplementation((url, requestConfig) => {
             if (!url)
