@@ -67,6 +67,58 @@ describe('getListenBrainzTrack cover-art fallback chain', () => {
         expect(track).toMatchObject({ nowPlaying: false, image: 'https://deezer.example/cover.jpg' });
     });
 
+    it('falls back to a loose Deezer keyword search when the exact filter misses (multi-artist credit line)', async () => {
+        // Real case (2026-12-06): ListenBrainz's artist_name is the full YTM
+        // credit line "Supernova Ent, Veigh, NandaTsunami e Ghard"; Deezer's
+        // own artist field is just "Supernova", so the exact quoted filter
+        // (artist:"...") never matches it.
+        let deezerCalls = 0;
+        axios.get.mockImplementation((url) => {
+            if (!url)
+                return Promise.resolve({ status: 200, data: {} });
+            if (url.includes('playing-now'))
+                return Promise.resolve({ status: 200, data: { payload: { listens: [] } } });
+            if (url.includes('user/someone/listens')) {
+                return Promise.resolve({ status: 200, data: { payload: { listens: [{
+                    track_metadata: { artist_name: 'Supernova Ent, Veigh, NandaTsunami e Ghard', track_name: 'Tabuleiro', additional_info: {} }
+                }] } } });
+            }
+            if (url.includes('api.deezer.com/search')) {
+                deezerCalls++;
+                const hit = deezerCalls === 1 ? [] : [{ title: 'Tabuleiro', album: { cover_big: 'https://deezer.example/loose.jpg' } }];
+                return Promise.resolve({ data: { data: hit } });
+            }
+            return Promise.reject({ response: { status: 404 } });
+        });
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://deezer.example/loose.jpg');
+        expect(deezerCalls).toBe(2);
+    });
+
+    it('rejects a loose Deezer match for the wrong track title and falls through', async () => {
+        axios.get.mockImplementation((url, requestConfig) => {
+            if (!url)
+                return Promise.resolve({ status: 200, data: {} });
+            if (url.includes('playing-now')) {
+                return Promise.resolve({ status: 200, data: { payload: { listens: [{
+                    track_metadata: { artist_name: 'A, B e C', track_name: 'Tabuleiro', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } }
+                }] } } });
+            }
+            if (url.includes('api.deezer.com/search')) {
+                // The exact quoted filter has nothing to match a multi-artist
+                // credit line against; only the loose search returns a hit,
+                // and it's for the wrong song.
+                const isExactFilter = requestConfig?.params?.q?.startsWith('artist:"');
+                return Promise.resolve({ data: { data: isExactFilter ? [] : [{ title: 'Totally Different Song', album: { cover_big: 'https://deezer.example/wrong.jpg' } }] } });
+            }
+            if (url.includes('itunes.apple.com'))
+                return Promise.resolve({ data: { results: [] } });
+            return Promise.reject({ response: { status: 404 } });
+        });
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+    });
+
     it('falls back to Apple Music (iTunes Search) when Deezer has no match', async () => {
         axios.get.mockImplementation(byUrl([
             ['playing-now', { status: 200, data: { payload: { listens: [] } } }],
