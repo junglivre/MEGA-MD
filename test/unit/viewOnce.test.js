@@ -16,7 +16,7 @@ vi.mock('@whiskeysockets/baileys', async (importOriginal) => ({
 }));
 
 const {
-    findViewOnceMedia, rememberViewOnce, resetViewOnceVault, resolveQuotedViewOnce,
+    findViewOnceMedia, findViewOnceText, rememberViewOnce, resetViewOnceVault, resolveQuotedViewOnce, resolveQuotedViewOnceText,
     reviveBuffers, downloadViewOnce, ViewOnceExpiredError, RETENTION_MS
 } = await import('../../lib/viewOnce.js');
 
@@ -42,6 +42,10 @@ function received(id, sentAt, media = { viewOnce: true, mediaKey: KEY, directPat
     return { key: { remoteJid: 'chat@g.us', id, participant: 'sender@lid' }, messageTimestamp: Math.floor(sentAt / 1000), message: { imageMessage: media } };
 }
 
+function receivedText(id, sentAt, text = 'segredo') {
+    return { key: { remoteJid: 'chat@g.us', id, participant: 'sender@lid' }, messageTimestamp: Math.floor(sentAt / 1000), message: { extendedTextMessage: { text, viewOnce: true } } };
+}
+
 const emptySock = () => ({ store: { loadMessage: vi.fn(async () => null) } });
 
 beforeEach(() => {
@@ -62,6 +66,18 @@ describe('findViewOnceMedia', () => {
         expect(findViewOnceMedia({ imageMessage: { mimetype: 'image/jpeg' } })).toBeNull();
         expect(findViewOnceMedia({ ephemeralMessage: { message: { videoMessage: {} } } })).toBeNull();
         expect(findViewOnceMedia(undefined)).toBeNull();
+    });
+});
+
+describe('findViewOnceText', () => {
+    it('finds view-once text', () => {
+        expect(findViewOnceText({ extendedTextMessage: { text: 'oi', viewOnce: true } })).toEqual({ kind: 'extendedTextMessage', type: 'text', text: 'oi' });
+    });
+
+    it('ignores regular text and text without viewOnce', () => {
+        expect(findViewOnceText({ extendedTextMessage: { text: 'oi' } })).toBeNull();
+        expect(findViewOnceText({ conversation: 'oi' })).toBeNull();
+        expect(findViewOnceText(undefined)).toBeNull();
     });
 });
 
@@ -104,6 +120,31 @@ describe('view-once vault', () => {
     it('ignores view-once that arrived without a key', async () => {
         await rememberViewOnce([received('NOKEY', NOW, { viewOnce: true })], NOW);
         expect(settings.has('viewOnceVault')).toBe(false);
+    });
+});
+
+describe('resolveQuotedViewOnceText', () => {
+    it('reads the text straight from the quoted copy, no vault needed', async () => {
+        const result = await resolveQuotedViewOnceText(emptySock(), replyTo({ extendedTextMessage: { text: 'segredo', viewOnce: true } }), 'chat@g.us', NOW);
+        expect(result).toMatchObject({ status: 'ok', text: 'segredo' });
+    });
+
+    it('returns none for a reply to a normal message', async () => {
+        const result = await resolveQuotedViewOnceText(emptySock(), replyTo({ conversation: 'oi' }), 'chat@g.us', NOW);
+        expect(result.status).toBe('none');
+    });
+
+    it('falls back to the vault when the quote no longer carries the text (e.g. a future WhatsApp revision strips it)', async () => {
+        await rememberViewOnce([receivedText('TXT1', NOW - DAY)], NOW);
+        resetViewOnceVault();
+        const result = await resolveQuotedViewOnceText(emptySock(), replyTo({ extendedTextMessage: {} }, 'TXT1'), 'chat@g.us', NOW);
+        expect(result).toMatchObject({ status: 'ok', text: 'segredo' });
+    });
+
+    it('reports vaulted text older than 7 days as expired', async () => {
+        await rememberViewOnce([receivedText('OLDTXT', NOW - 8 * DAY)], NOW - 8 * DAY + 1000);
+        const result = await resolveQuotedViewOnceText(emptySock(), replyTo({ extendedTextMessage: {} }, 'OLDTXT'), 'chat@g.us', NOW);
+        expect(result.status).toBe('expired');
     });
 });
 

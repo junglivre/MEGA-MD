@@ -186,9 +186,16 @@ Mesmo como celular, a cópia citada numa resposta traz só `viewOnce: true`, sem
 
 Mídia de visualização única de antes do vínculo não é recuperável. Em 2026-11-23: o histórico sincronizado no pareamento trouxe 75 mensagens de visualização única, todas sem chave; e `requestPlaceholderResend` para as 3 mais recentes (do mesmo dia) foi enviado ao celular, que não respondeu em 30 s.
 
-- `.viewonce` / `.vo` / `.obtainvo` / `.visunica` / `.visuunica` (e os antigos `.viewmedia`, `.vv`): reenvia foto, vídeo ou áudio de visualização única como mídia normal, com os bytes originais (sem recompressão); áudio mantém o `ptt` de nota de voz.
+- `.viewonce` / `.vo` / `.obtainvo` / `.visunica` / `.visuunica` (e os antigos `.viewmedia`, `.vv`): reenvia foto, vídeo ou áudio de visualização única como mídia normal, com os bytes originais (sem recompressão); áudio mantém o `ptt` de nota de voz. Responde `*📝 Texto de visualização única:*` + o texto quando a citação é um texto de visualização única (ver abaixo).
 - `.sticker` respondendo mídia de visualização única usa o mesmo original. Áudio não vira figurinha.
 - `.sticker` passa `ctx.logger` ao `downloadMediaMessage`; sem logger, o Baileys quebrava ao pedir re-upload de mídia expirada e a figurinha falhava.
+
+### Texto de visualização única
+
+WhatsApp lançou visualização única para mensagens de texto (beta, rollout a partir de nov/2026). No protocolo não há wrapper: é só `ExtendedTextMessage.viewOnce` (campo 30, bool) — confirmado presente no `WAProto.proto` já empacotado no `@whiskeysockets/baileys@7.0.0-rc14`, e testado localmente que sobrevive ida e volta tanto binário (`encode`/`decode`) quanto JSON (`toJSON`/`fromObject`), sem precisar do hack de `lib/protoExtensions.js` usado nas figurinhas com som.
+- Ao contrário de mídia, o texto vem inteiro já na própria mensagem — nada pra baixar nem chave que expire — então não tem a restrição `desktop`/`mobile`: `.vo` lê o texto citado em qualquer tipo de dispositivo.
+- `lib/viewOnce.js`: `findViewOnceText()` (acha o texto, reaproveita o mesmo unwrap de wrappers de `findViewOnceMedia`, fatorado em `unwrapViewOnce()`) e `resolveQuotedViewOnceText()` (lê direto da citação; cai no cofre/store geral só se uma revisão futura do WhatsApp tirar o texto da citação). O mesmo cofre por tempo (`viewOnceVault`) guarda o texto também, com a mesma janela de 7 dias/30 dias de lápide, pra sobreviver ao limite de 70 mensagens do store.
+- `plugins/viewonce.js`: checa texto antes de mídia; se achar, responde e sai sem olhar `DEVICE_TYPE`.
 
 ## Downloads (play/song/video, spotify, tiktok via yt-dlp; instagram e twitter via resolvedores públicos)
 

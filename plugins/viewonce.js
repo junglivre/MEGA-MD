@@ -1,24 +1,32 @@
 import config from '../config.js';
-import { downloadViewOnce, resolveQuotedViewOnce, ViewOnceExpiredError } from '../lib/viewOnce.js';
+import { downloadViewOnce, resolveQuotedViewOnce, resolveQuotedViewOnceText, ViewOnceExpiredError } from '../lib/viewOnce.js';
 
 // Only a mobile companion (DEVICE_TYPE=mobile) receives view-once media at all;
-// on desktop WhatsApp withholds it, so the command stays out of the menu there.
-const supported = config.deviceType === 'mobile';
+// on desktop WhatsApp withholds it. View-once text has no such restriction —
+// it carries the text inline, nothing to download — so the command itself
+// always shows in the menu now.
+const mediaSupported = config.deviceType === 'mobile';
 
 export default {
     command: 'viewonce',
     aliases: ['vo', 'obtainvo', 'visunica', 'visuunica', 'viewmedia', 'vv'],
     category: 'general',
-    description: 'Re-send a view-once photo, video or audio as normal media',
-    usage: '.vo (reply to a view-once photo, video or audio)',
-    hidden: !supported,
+    description: 'Re-send a view-once photo, video, audio or text',
+    usage: '.vo (reply to a view-once photo, video, audio or text)',
     async handler(sock, message, args, context) {
         const { t } = context;
         const chatId = context.chatId || message.key.remoteJid;
-        if (!supported) {
-            return sock.sendMessage(chatId, { text: `⚠️ ${t('p.viewonce.desktopMode')}` }, { quoted: message });
-        }
         try {
+            const foundText = await resolveQuotedViewOnceText(sock, message, chatId);
+            if (foundText.status === 'ok') {
+                return sock.sendMessage(chatId, { text: `*📝 ${t('p.viewonce.textHeader')}:*\n\n${foundText.text}` }, { quoted: message });
+            }
+            if (foundText.status === 'expired') {
+                return sock.sendMessage(chatId, { text: `⌛ ${t('p.viewonce.expired')}` }, { quoted: message });
+            }
+            if (!mediaSupported) {
+                return sock.sendMessage(chatId, { text: `⚠️ ${t('p.viewonce.desktopMode')}` }, { quoted: message });
+            }
             const found = await resolveQuotedViewOnce(sock, message, chatId);
             if (found.status !== 'ok') {
                 const key = found.status === 'none' ? 'noMedia' : found.status;
