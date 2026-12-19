@@ -4,25 +4,10 @@ import { getListenBrainzTrack, ListenBrainzError, validateListenBrainzUsername }
 
 // Explicit factory: axios's default export is itself a callable function, and
 // vitest's plain automock (vi.mock('axios')) probes/invokes it while building
-// the mock, firing a spurious extra axios.get() call. The factory sidesteps
-// that entirely; byUrl still guards against a no-argument call defensively.
+// the mock, firing a spurious extra axios.get() call with no arguments. The
+// factory sidesteps that entirely; mockApi below still guards against a
+// no-argument call defensively.
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
-
-function byUrl(map) {
-    return (url) => {
-        // Vitest's own internals invoke the active mock once more, with no
-        // arguments, shortly after a test using a persistent
-        // mockImplementation finishes; a resolved stub avoids turning that
-        // into a genuine unhandled rejection attributed to the wrong test.
-        if (!url)
-            return Promise.resolve({ status: 200, data: {} });
-        for (const [pattern, response] of map) {
-            if (url.includes(pattern))
-                return Promise.resolve(response);
-        }
-        return Promise.reject({ response: { status: 404 } });
-    };
-}
 
 describe('validateListenBrainzUsername', () => {
     beforeEach(() => vi.mocked(axios.get).mockReset());
@@ -41,155 +26,132 @@ describe('validateListenBrainzUsername', () => {
 describe('getListenBrainzTrack cover-art fallback chain', () => {
     beforeEach(() => vi.mocked(axios.get).mockReset());
 
+    // General-purpose mock: dispatches on the URL (ListenBrainz/Deezer/iTunes)
+    // and, for Deezer/iTunes, on the query itself (params.q / params.term),
+    // since the normal tier and the sound-match tier hit the same endpoint
+    // with different queries.
+    function mockApi(handlers) {
+        return (url, config) => {
+            if (!url)
+                return Promise.resolve({ status: 200, data: {} });
+            const query = config?.params?.q ?? config?.params?.term ?? '';
+            for (const [predicate, response] of handlers) {
+                if (predicate(url, query))
+                    return typeof response === 'function' ? response(url, query) : Promise.resolve(response);
+            }
+            return Promise.reject({ response: { status: 404 } });
+        };
+    }
+    const isPlayingNow = (url) => url.includes('playing-now');
+    const isListens = (url) => url.includes('/listens');
+    const isDeezer = (url) => url.includes('api.deezer.com');
+    const isItunes = (url) => url.includes('itunes.apple.com');
+    const nowPlayingListen = (metadata) => ({ status: 200, data: { payload: { listens: [{ track_metadata: metadata }] } } });
+    const noListens = { status: 200, data: { payload: { listens: [] } } };
+
     it('prefers the MusicBrainz/Cover Art Archive mapping when present', async () => {
-        axios.get.mockImplementation(byUrl([
-            ['playing-now', { status: 200, data: { payload: { listens: [{
-                track_metadata: {
-                    artist_name: 'Artist', track_name: 'Track',
-                    mbid_mapping: { caa_id: 123, caa_release_mbid: 'abc-def' },
-                    additional_info: { origin_url: 'https://music.youtube.com/watch?v=dQw4w9WgXcQ' }
-                }
-            }] } } }]
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, nowPlayingListen({
+                artist_name: 'Artist', track_name: 'Track',
+                mbid_mapping: { caa_id: 123, caa_release_mbid: 'abc-def' },
+                additional_info: { origin_url: 'https://music.youtube.com/watch?v=dQw4w9WgXcQ' }
+            })]
         ]));
         const track = await getListenBrainzTrack('someone');
         expect(track).toMatchObject({ artist: 'Artist', name: 'Track', nowPlaying: true, image: 'https://coverartarchive.org/release/abc-def/123-250.jpg' });
     });
 
-    it('falls back to Deezer when ListenBrainz has no MusicBrainz mapping', async () => {
-        axios.get.mockImplementation(byUrl([
-            ['playing-now', { status: 200, data: { payload: { listens: [] } } }],
-            ['user/someone/listens', { status: 200, data: { payload: { listens: [{
-                track_metadata: { artist_name: 'Artist', track_name: 'Track', additional_info: {} }
-            }] } } }],
-            ['api.deezer.com/search', { data: { data: [{ album: { cover_big: 'https://deezer.example/cover.jpg' } }] } }]
+    it('falls back to a plain Deezer search, validated against both title and artist', async () => {
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, noListens],
+            [isListens, nowPlayingListen({ artist_name: 'Drake', track_name: 'Take Care', additional_info: {} })],
+            [isDeezer, { data: { data: [{ title: 'Take Care', artist: { name: 'Drake' }, album: { cover_big: 'https://deezer.example/cover.jpg' } }] } }]
         ]));
         const track = await getListenBrainzTrack('someone');
         expect(track).toMatchObject({ nowPlaying: false, image: 'https://deezer.example/cover.jpg' });
     });
 
-    it('falls back to a loose Deezer keyword search when the exact filter misses (multi-artist credit line)', async () => {
-        // Real case (2026-12-06): ListenBrainz's artist_name is the full YTM
-        // credit line "Supernova Ent, Veigh, NandaTsunami e Ghard"; Deezer's
-        // own artist field is just "Supernova", so the exact quoted filter
-        // (artist:"...") never matches it.
-        let deezerCalls = 0;
-        axios.get.mockImplementation((url) => {
-            if (!url)
-                return Promise.resolve({ status: 200, data: {} });
-            if (url.includes('playing-now'))
-                return Promise.resolve({ status: 200, data: { payload: { listens: [] } } });
-            if (url.includes('user/someone/listens')) {
-                return Promise.resolve({ status: 200, data: { payload: { listens: [{
-                    track_metadata: { artist_name: 'Supernova Ent, Veigh, NandaTsunami e Ghard', track_name: 'Tabuleiro', additional_info: {} }
-                }] } } });
-            }
-            if (url.includes('api.deezer.com/search')) {
-                deezerCalls++;
-                const hit = deezerCalls === 1 ? [] : [{ title: 'Tabuleiro', album: { cover_big: 'https://deezer.example/loose.jpg' } }];
-                return Promise.resolve({ data: { data: hit } });
-            }
-            return Promise.reject({ response: { status: 404 } });
-        });
-        const track = await getListenBrainzTrack('someone');
-        expect(track.image).toBe('https://deezer.example/loose.jpg');
-        expect(deezerCalls).toBe(2);
-    });
-
-    it('strips a "(part. X)" annotation before searching and comparing, not just before comparing', async () => {
-        // Real case (2026-12-06, same account/track as above): a later,
-        // historical listen for the same song carried "(part. Niink e G.A)"
-        // in track_name. Leaving that in the search query itself (not just
-        // the title comparison) made both Deezer and Apple Music return zero
-        // results, not merely a title mismatch.
-        const deezerQueries = [];
-        axios.get.mockImplementation((url, requestConfig) => {
-            if (!url)
-                return Promise.resolve({ status: 200, data: {} });
-            if (url.includes('playing-now'))
-                return Promise.resolve({ status: 200, data: { payload: { listens: [] } } });
-            if (url.includes('user/someone/listens')) {
-                return Promise.resolve({ status: 200, data: { payload: { listens: [{
-                    track_metadata: { artist_name: 'Supernova Ent, Veigh, NandaTsunami, Ghard', track_name: 'Tabuleiro (part. Niink e G.A)', additional_info: {} }
-                }] } } });
-            }
-            if (url.includes('api.deezer.com/search')) {
-                const q = requestConfig?.params?.q || '';
-                deezerQueries.push(q);
-                // Only a query without the "(part. ...)" suffix finds anything.
-                const hit = q.includes('(part') ? [] : [{ title: 'Tabuleiro', album: { cover_big: 'https://deezer.example/stripped.jpg' } }];
-                return Promise.resolve({ data: { data: hit } });
-            }
-            return Promise.reject({ response: { status: 404 } });
-        });
-        const track = await getListenBrainzTrack('someone');
-        expect(track.image).toBe('https://deezer.example/stripped.jpg');
-        expect(deezerQueries.some((q) => q.includes('(part'))).toBe(false);
-    });
-
-    it('rejects a loose Deezer match for the wrong track title and falls through', async () => {
-        axios.get.mockImplementation((url, requestConfig) => {
-            if (!url)
-                return Promise.resolve({ status: 200, data: {} });
-            if (url.includes('playing-now')) {
-                return Promise.resolve({ status: 200, data: { payload: { listens: [{
-                    track_metadata: { artist_name: 'A, B e C', track_name: 'Tabuleiro', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } }
-                }] } } });
-            }
-            if (url.includes('api.deezer.com/search')) {
-                // The exact quoted filter has nothing to match a multi-artist
-                // credit line against; only the loose search returns a hit,
-                // and it's for the wrong song.
-                const isExactFilter = requestConfig?.params?.q?.startsWith('artist:"');
-                return Promise.resolve({ data: { data: isExactFilter ? [] : [{ title: 'Totally Different Song', album: { cover_big: 'https://deezer.example/wrong.jpg' } }] } });
-            }
-            if (url.includes('itunes.apple.com'))
-                return Promise.resolve({ data: { results: [] } });
-            return Promise.reject({ response: { status: 404 } });
-        });
-        const track = await getListenBrainzTrack('someone');
-        expect(track.image).toBe('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
-    });
-
-    it('falls back to Apple Music (iTunes Search) when Deezer has no match', async () => {
-        axios.get.mockImplementation(byUrl([
-            ['playing-now', { status: 200, data: { payload: { listens: [] } } }],
-            ['user/someone/listens', { status: 200, data: { payload: { listens: [{
-                track_metadata: { artist_name: 'Drake', track_name: 'Take Care', additional_info: {} }
-            }] } } }],
-            ['api.deezer.com/search', { data: { data: [] } }],
-            ['itunes.apple.com/search', { data: { results: [{ artistName: 'Drake', artworkUrl100: 'https://is1-ssl.mzstatic.com/cover/100x100bb.jpg' }] } }]
+    it('rejects a Deezer result for a different song and falls through to iTunes', async () => {
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, nowPlayingListen({ artist_name: 'Drake', track_name: 'Take Care', additional_info: {} })],
+            [isDeezer, { data: { data: [{ title: 'Totally Different Song', artist: { name: 'Someone Else' }, album: { cover_big: 'https://deezer.example/wrong.jpg' } }] } }],
+            [isItunes, { data: { results: [{ trackName: 'Take Care', artistName: 'Drake', artworkUrl100: 'https://is1-ssl.mzstatic.com/cover/100x100bb.jpg' }] } }]
         ]));
         const track = await getListenBrainzTrack('someone');
         expect(track.image).toBe('https://is1-ssl.mzstatic.com/cover/600x600bb.jpg');
     });
 
-    it('rejects an Apple Music match for the wrong artist and falls through to YouTube', async () => {
-        axios.get.mockImplementation(byUrl([
-            ['playing-now', { status: 200, data: { payload: { listens: [{
-                track_metadata: { artist_name: 'Drake', track_name: 'Take Care', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } }
-            }] } } }],
-            ['api.deezer.com/search', { data: { data: [] } }],
-            ['itunes.apple.com/search', { data: { results: [{ artistName: 'Someone Else', artworkUrl100: 'https://is1-ssl.mzstatic.com/cover/100x100bb.jpg' }] } }]
+    it('falls back to the sound-match search (stripped title, one artist at a time) for a multi-artist credit', async () => {
+        // Case the sound-match tier (not the plain normal query) is actually
+        // for: the normal query (full garbled credit line) returns nothing
+        // at all, but a per-artist query for one of the credited artists,
+        // with the title's version tag stripped, finds it. "Real Artist" is
+        // one of the exact split segments of the listen's credit, which is
+        // what bestSoundMatch's artist-overlap check requires.
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, nowPlayingListen({ artist_name: 'Label X, Real Artist, Someone Else', track_name: 'Some Song (Live)', additional_info: {} })],
+            [isDeezer, (url, q) => {
+                if (q.includes('Label X'))
+                    return Promise.resolve({ data: { data: [] } }); // normal tier: full credit line, no match at all
+                if (q === 'Some Song Real Artist')
+                    return Promise.resolve({ data: { data: [{ title: 'Some Song', artist: { name: 'Real Artist' }, album: { cover_big: 'https://deezer.example/sound-match.jpg' } }] } });
+                return Promise.resolve({ data: { data: [] } });
+            }],
+        ]));
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://deezer.example/sound-match.jpg');
+    });
+
+    it('strips a "(part. X)" version tag before searching the sound-match tier, not just before comparing', async () => {
+        // The normal tier's query naturally still carries the full,
+        // unstripped title (it only validates with looseContains, not an
+        // exact match, so decorations rarely hurt it) — it is the
+        // sound-match tier, with its stricter title/artist scoring, that
+        // needs the version tag stripped out of the query itself, or it
+        // finds nothing on either Deezer or iTunes.
+        const soundMatchQueries = [];
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, nowPlayingListen({ artist_name: 'Label X, Real Artist, Someone Else', track_name: 'Some Song (part. Niink e G.A)', additional_info: {} })],
+            [isDeezer, (url, q) => {
+                if (q.includes('Label X, Real Artist'))
+                    return Promise.resolve({ data: { data: [] } }); // normal tier: full credit line, no match
+                soundMatchQueries.push(q); // sound-match tier: per-artist, stripped title
+                if (q === 'Some Song Real Artist')
+                    return Promise.resolve({ data: { data: [{ title: 'Some Song', artist: { name: 'Real Artist' }, album: { cover_big: 'https://deezer.example/stripped.jpg' } }] } });
+                return Promise.resolve({ data: { data: [] } });
+            }]
+        ]));
+        const track = await getListenBrainzTrack('someone');
+        expect(track.image).toBe('https://deezer.example/stripped.jpg');
+        expect(soundMatchQueries.length).toBeGreaterThan(0);
+        expect(soundMatchQueries.some((q) => q.includes('(part'))).toBe(false);
+    });
+
+    it('rejects a sound-match candidate when not enough artists are shared', async () => {
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, nowPlayingListen({ artist_name: 'A, B, C', track_name: 'Tabuleiro', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } })],
+            // Same title, but credited to completely unrelated artists: no overlap with A/B/C.
+            [isDeezer, { data: { data: [{ title: 'Tabuleiro', artist: { name: 'X, Y' }, album: { cover_big: 'https://deezer.example/wrong-artists.jpg' } }] } }],
+            [isItunes, { data: { results: [] } }]
         ]));
         const track = await getListenBrainzTrack('someone');
         expect(track.image).toBe('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
     });
 
-    it('falls back to the YouTube thumbnail as a last resort', async () => {
-        axios.get.mockImplementation(byUrl([
-            ['playing-now', { status: 200, data: { payload: { listens: [{
-                track_metadata: { artist_name: 'Artist', track_name: 'Track', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } }
-            }] } } }],
-            ['api.deezer.com/search', { data: { data: [] } }]
+    it('falls back to the YouTube thumbnail when every provider misses', async () => {
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, nowPlayingListen({ artist_name: 'Artist', track_name: 'Track', additional_info: { origin_url: 'https://youtu.be/dQw4w9WgXcQ' } })],
+            [isDeezer, { data: { data: [] } }],
+            [isItunes, { data: { results: [] } }]
         ]));
         const track = await getListenBrainzTrack('someone');
         expect(track.image).toBe('https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
     });
 
     it('throws NO_SCROBBLES when the user has never listened to anything', async () => {
-        axios.get.mockImplementation(byUrl([
-            ['playing-now', { status: 200, data: { payload: { listens: [] } } }],
-            ['user/someone/listens', { status: 200, data: { payload: { listens: [] } } }]
+        axios.get.mockImplementation(mockApi([
+            [isPlayingNow, noListens],
+            [isListens, noListens]
         ]));
         await expect(getListenBrainzTrack('someone')).rejects.toBeInstanceOf(ListenBrainzError);
     });
