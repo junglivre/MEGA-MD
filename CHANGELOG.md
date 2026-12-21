@@ -36,6 +36,7 @@ Todas as mudanças relevantes do MEGA-MD são registradas neste arquivo. O forma
 
 ### Changed
 
+- `.lb`, `.sf` e `.lastfm` usam o novo card inspirado no PyMouse, com capa panorâmica, fundo com desfoque progressivo e avatar com a inicial do usuário.
 - Removida a flag `--mobile` do `index.js`; ela só abortava o pareamento por código, porque a API mobile do Baileys não existe mais.
 - `@whiskeysockets/baileys` atualizado de `^7.0.0-rc14` para `^7.2.2`. A versão antiga estava exposta a uma falha de segurança alta no handshake Noise (certificado não assinado pelo WhatsApp era aceito, corrigido no `7.0.2`). Os dois hacks de proto (`lib/protoExtensions.js`, figurinha com som) e de dispositivo (`lib/deviceProfile.js`, Android Business) continuam passando nos próprios self-checks de inicialização, sem precisar de mudança.
 - `.tagall`/`.everyone`: o dono pode marcar todos mesmo quando o bot não é admin do grupo. Outros membros continuam exigindo o bot admin. Novo sinal de plugin `ownerBypassesBotAdmin`.
