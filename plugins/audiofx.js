@@ -1,7 +1,9 @@
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import fs from 'fs';
 import path from 'path';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 function getEffectsMenu(t) {
     return `🎧 *${t('p.audiofx.title')}* 🎧\n\n` +
         '• *bass*\n' +
@@ -74,28 +76,27 @@ export default {
         if (!audioBuffer || !filter) {
             return await sock.sendMessage(chatId, { text: getEffectsMenu(t) }, { quoted: message });
         }
+        const tmp = path.join(process.cwd(), 'tmp');
+        const input = path.join(tmp, `in_${Date.now()}.ogg`);
+        const output = path.join(tmp, `out_${Date.now()}.ogg`);
         try {
-            const tmp = path.join(process.cwd(), 'tmp');
             if (!fs.existsSync(tmp))
                 fs.mkdirSync(tmp, { recursive: true });
-            const input = path.join(tmp, `in_${Date.now()}.ogg`);
-            const output = path.join(tmp, `out_${Date.now()}.ogg`);
             fs.writeFileSync(input, audioBuffer);
-            exec(`ffmpeg -y -i "${input}" -af "${filter},aresample=48000,asetpts=N/SR" -c:a libopus -b:a 64k -ac 1 "${output}"`, async () => {
-                const out = fs.readFileSync(output);
-                await sock.sendMessage(chatId, { audio: out, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: message });
-                try {
-                    fs.unlinkSync(input);
-                }
-                catch { }
-                try {
-                    fs.unlinkSync(output);
-                }
-                catch { }
-            });
+            await execFileAsync('ffmpeg', ['-y', '-i', input, '-af', `${filter},aresample=48000,asetpts=N/SR`, '-c:a', 'libopus', '-b:a', '64k', '-ac', '1', output]);
+            const out = fs.readFileSync(output);
+            await sock.sendMessage(chatId, { audio: out, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: message });
         }
         catch {
             await sock.sendMessage(chatId, { text: `❌ ${t('p.audiofx.processingFailed')}` }, { quoted: message });
+        }
+        finally {
+            for (const file of [input, output]) {
+                try {
+                    fs.unlinkSync(file);
+                }
+                catch { }
+            }
         }
     }
 };

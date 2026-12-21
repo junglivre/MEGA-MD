@@ -1,7 +1,7 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'path';
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 export default {
     command: 'sudoku',
     aliases: ['sudokugen', 'sudokusolve', 'sdk'],
@@ -38,7 +38,7 @@ export default {
                 ...channelInfo
             }, { quoted: message });
             try {
-                const { stdout } = await execAsync(`python3 "${scriptPath}" generate ${difficulty}`, { timeout: 30000 });
+                const { stdout } = await execFileAsync('python3', [scriptPath, 'generate', difficulty], { timeout: 30000 });
                 const data = JSON.parse(stdout.trim());
                 if (data.error) {
                     return await sock.sendMessage(chatId, {
@@ -82,7 +82,7 @@ export default {
                 ...channelInfo
             }, { quoted: message });
             try {
-                const { stdout } = await execAsync(`python3 "${scriptPath}" solve ${grid}`, { timeout: 30000 });
+                const { stdout } = await execFileAsync('python3', [scriptPath, 'solve', grid], { timeout: 30000 });
                 const data = JSON.parse(stdout.trim());
                 if (data.error) {
                     return await sock.sendMessage(chatId, {

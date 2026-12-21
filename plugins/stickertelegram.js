@@ -3,7 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import webp from 'node-webpmux';
 import crypto from 'crypto';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 export default {
     command: 'tgstk',
     aliases: ['telegram', 'tgsticker'],
@@ -70,18 +72,10 @@ export default {
                         const tempOutput = path.join(tmpDir, `sticker_${Date.now()}_${i}.webp`);
                         fs.writeFileSync(tempInput, imageBuffer);
                         const isAnimated = sticker.is_animated || sticker.is_video;
-                        const ffmpegCommand = isAnimated
-                            ? `ffmpeg -i "${tempInput}" -vf "scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 75 -compression_level 6 "${tempOutput}"`
-                            : `ffmpeg -i "${tempInput}" -vf "scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 75 -compression_level 6 "${tempOutput}"`;
-                        await new Promise((resolve, reject) => {
-                            exec(ffmpegCommand, (error) => {
-                                if (error) {
-                                    console.error('FFmpeg error:', error);
-                                    reject(error);
-                                }
-                                else
-                                    resolve(undefined);
-                            });
+                        const filter = `scale=512:512:force_original_aspect_ratio=decrease,${isAnimated ? 'fps=15' : 'format=rgba'},pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`;
+                        await execFileAsync('ffmpeg', ['-i', tempInput, '-vf', filter, '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', '75', '-compression_level', '6', tempOutput]).catch((error) => {
+                            console.error('FFmpeg error:', error);
+                            throw error;
                         });
                         const webpBuffer = fs.readFileSync(tempOutput);
                         const img = new webp.Image();

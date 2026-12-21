@@ -59,7 +59,7 @@ describe('re-rendering an animated sticker', () => {
     let dir;
     let animatedWebp;
     beforeAll(() => {
-        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticker-anim-'));
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "sticker's animation "));
         const file = path.join(dir, 'in.webp');
         execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=10:duration=2,format=rgba', '-c:v', 'libwebp', '-loop', '0', file]);
         animatedWebp = fs.readFileSync(file);

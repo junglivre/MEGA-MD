@@ -1,5 +1,6 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -87,10 +88,10 @@ export function parseStickerArgs(args) {
     return { shape, noAudio, customAuthor, customPack, emojiTokens, bareText };
 }
 
-function runFfmpeg(cmd) {
-    return new Promise((resolve, reject) => {
-        exec(cmd, { maxBuffer: 1024 * 1024 * 20 }, (error) => (error ? reject(error) : resolve()));
-    });
+const execFileAsync = promisify(execFile);
+
+function runFfmpeg(args) {
+    return execFileAsync('ffmpeg', args, { maxBuffer: 1024 * 1024 * 20 });
 }
 
 // Builds the -vf filter chain for a given shape. Every result fits in 512x512
@@ -148,13 +149,13 @@ async function explodeAnimatedWebp(inputPath, framesDir) {
         const file = path.join(framesDir, `${String(i).padStart(5, '0')}.png`);
         await sharp(data.subarray(i * frameBytes, (i + 1) * frameBytes), { raw: { width, height: pageHeight, channels } }).png({ compressionLevel: 0 }).toFile(file);
         // A 0 ms delay means "as fast as possible"; players show ~100 ms.
-        list.push(`file '${file}'`, `duration ${(delay[i] > 0 ? delay[i] : 100) / 1000}`);
+        list.push(`file '${path.basename(file)}'`, `duration ${(delay[i] > 0 ? delay[i] : 100) / 1000}`);
     }
     // concat ignores the last duration unless the last file is listed again.
     list.push(list[list.length - 2]);
     const listPath = path.join(framesDir, 'frames.ffconcat');
     fs.writeFileSync(listPath, `${list.join('\n')}\n`);
-    return `-f concat -safe 0 -i "${listPath}"`;
+    return ['-f', 'concat', '-safe', '0', '-i', listPath];
 }
 
 // Returns how many seconds of an animated input the sticker covers: always 6,
@@ -163,14 +164,14 @@ async function explodeAnimatedWebp(inputPath, framesDir) {
 async function convertToSticker(inputPath, outputPath, shape, animated) {
     const filter = buildFilter(shape, animated);
     if (!animated) {
-        await runFfmpeg(`ffmpeg -y -i "${inputPath}" -vf "${filter}" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 75 -compression_level 6 "${outputPath}"`);
+        await runFfmpeg(['-y', '-i', inputPath, '-vf', filter, '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', '75', '-compression_level', '6', outputPath]);
         return null;
     }
     const framesDir = `${outputPath}.frames`;
     try {
         const input = isAnimatedWebp(fs.readFileSync(inputPath))
             ? await explodeAnimatedWebp(inputPath, framesDir)
-            : `-i "${inputPath}"`;
+            : ['-i', inputPath];
         return await encodeAnimatedSticker(input, outputPath, filter);
     }
     finally {
@@ -191,8 +192,10 @@ const COMPRESSION_STEPS = [
 async function encodeAnimatedSticker(input, outputPath, filter) {
     for (const { fps, quality, bitrate } of COMPRESSION_STEPS) {
         const stepFilter = filter.replace(/fps=\d+/, `fps=${fps}`);
-        const bv = bitrate ? ` -b:v ${bitrate}` : '';
-        await runFfmpeg(`ffmpeg -y ${input} -t 6 -vf "${stepFilter}" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality ${quality} -compression_level 6${bv} "${outputPath}"`);
+        const args = ['-y', ...input, '-t', '6', '-vf', stepFilter, '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', String(quality), '-compression_level', '6'];
+        if (bitrate)
+            args.push('-b:v', bitrate);
+        await runFfmpeg([...args, outputPath]);
         const stat = fs.existsSync(outputPath) ? fs.statSync(outputPath) : null;
         if (stat && stat.size <= 900 * 1024)
             break;

@@ -1,16 +1,16 @@
 import config from '../config.js';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-import { exec } from 'child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
-function run(cmd) {
+function run(file, args, options) {
     return new Promise((resolve, reject) => {
-        exec(cmd, { windowsHide: true }, (err, stdout, stderr) => {
+        execFile(file, args, { windowsHide: true, ...options }, (err, stdout, stderr) => {
             if (err)
-                return reject(new Error((stderr || stdout || err.message || '').toString()));
-            resolve((stdout || '').toString());
+                return reject(new Error(stderr || stdout || err.message, { cause: err }));
+            resolve(stdout);
         });
     });
 }
@@ -19,22 +19,22 @@ async function hasGitRepo() {
     if (!fs.existsSync(gitDir))
         return false;
     try {
-        await run('git --version');
+        await run('git', ['--version']);
         return true;
     }
     catch {
         return false;
     }
 }
-async function updateViaGit() {
-    const oldRev = String(await run('git rev-parse HEAD').catch(() => 'unknown')).trim();
-    await run('git fetch --all --prune');
-    const newRev = String(await run('git rev-parse origin/main')).trim();
+export async function updateViaGit(cwd) {
+    const git = (...args) => run('git', args, { cwd });
+    const oldRev = (await git('rev-parse', 'HEAD')).trim();
+    await git('fetch', 'origin', 'main');
+    await git('merge', '--ff-only', 'FETCH_HEAD');
+    const newRev = (await git('rev-parse', 'HEAD')).trim();
     const alreadyUpToDate = oldRev === newRev;
-    const commits = alreadyUpToDate ? '' : await run(`git log --pretty=format:"%h %s (%an)" ${oldRev}..${newRev}`).catch(() => '');
-    const files = alreadyUpToDate ? '' : await run(`git diff --name-status ${oldRev} ${newRev}`).catch(() => '');
-    await run(`git reset --hard ${newRev}`);
-    await run('git clean -fd');
+    const commits = alreadyUpToDate ? '' : await git('log', '--pretty=format:%h %s (%an)', `${oldRev}..${newRev}`).catch(() => '');
+    const files = alreadyUpToDate ? '' : await git('diff', '--name-status', oldRev, newRev).catch(() => '');
     return { oldRev, newRev, alreadyUpToDate, commits, files };
 }
 function downloadFile(url, dest, visited = new Set()) {
@@ -84,31 +84,43 @@ function downloadFile(url, dest, visited = new Set()) {
         }
     });
 }
-async function extractZip(zipPath, outDir) {
+export async function extractZip(zipPath, outDir) {
     if (process.platform === 'win32') {
-        const cmd = `powershell -NoProfile -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${outDir.replace(/\\/g, '/')}' -Force"`;
-        await run(cmd);
+        await run('powershell', [
+            '-NoProfile', '-NonInteractive', '-Command',
+            '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:MEGA_UPDATE_ZIP -DestinationPath $env:MEGA_UPDATE_DIR -Force'
+        ], { env: { ...process.env, MEGA_UPDATE_ZIP: zipPath, MEGA_UPDATE_DIR: outDir } });
         return;
     }
-    try {
-        await run('command -v unzip');
-        await run(`unzip -o '${zipPath}' -d '${outDir}'`);
-        return;
+    const commands = [
+        ['unzip', ['-o', zipPath, '-d', outDir]],
+        ['7z', ['x', '-y', zipPath, `-o${outDir}`]],
+        ['busybox', ['unzip', '-o', zipPath, '-d', outDir]]
+    ];
+    let extractionError;
+    for (const [file, args] of commands) {
+        try {
+            await run(file, args);
+            return;
+        }
+        catch (error) {
+            if (error.cause?.code !== 'ENOENT') extractionError = error;
+        }
     }
-    catch { }
-    try {
-        await run('command -v 7z');
-        await run(`7z x -y '${zipPath}' -o'${outDir}'`);
-        return;
+    if (extractionError) throw extractionError;
+    throw new Error('No system unzip tool found (unzip/7z/busybox). Use Git mode or install an extractor.');
+}
+
+async function installDependencies() {
+    const args = ['install', '--no-audit', '--no-fund'];
+    if (process.platform === 'win32') {
+        const localNpm = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+        const npmCli = fs.existsSync(localNpm)
+            ? localNpm
+            : path.join(process.env.APPDATA || path.dirname(process.execPath), 'npm', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+        return run(process.execPath, [npmCli, ...args]);
     }
-    catch { }
-    try {
-        await run('busybox unzip -h');
-        await run(`busybox unzip -o '${zipPath}' -d '${outDir}'`);
-        return;
-    }
-    catch { }
-    throw new Error("No system unzip tool found (unzip/7z/busybox). Git mode is recommended on this panel.");
+    return run('npm', args);
 }
 function copyRecursive(src, dest, ignore = [], relative = '', outList = []) {
     if (!fs.existsSync(dest))
@@ -190,15 +202,13 @@ async function restartProcess() {
         }
     }
     catch { }
-    // Try pm2 first
-    try {
-        await run('pm2 restart all');
+    // PM2 supervises this process; don't restart other apps.
+    if (process.env.pm_id !== undefined) {
+        setTimeout(() => process.exit(0), 500);
         return;
     }
-    catch { }
     // Spawn new process (VPS/bare metal)
     try {
-        const { spawn } = await import('child_process');
         const child = spawn(process.execPath, process.argv.slice(1), {
             detached: true,
             stdio: 'ignore',
@@ -248,7 +258,7 @@ export default {
                         }
                     }
                 }
-                await run('npm install --no-audit --no-fund');
+                await installDependencies();
             }
             else {
                 const zipOverride = args[0] || null;

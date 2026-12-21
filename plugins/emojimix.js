@@ -1,6 +1,8 @@
 import fs from 'fs';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import path from 'path';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 export default {
     command: 'emojimix',
     aliases: ['mixemoji', 'emix'],
@@ -47,20 +49,10 @@ export default {
             const imageResponse = await fetch(imageUrl);
             const buffer = Buffer.from(await imageResponse.arrayBuffer());
             fs.writeFileSync(tempFile, buffer);
-            const ffmpegCommand = `ffmpeg -i "${tempFile}" ` +
-                `-vf "scale=512:512:force_original_aspect_ratio=decrease,format=rgba,` +
-                `pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000" ` +
-                `"${outputFile}"`;
-            await new Promise((resolve, reject) => {
-                exec(ffmpegCommand, (error) => {
-                    if (error) {
-                        console.error('FFmpeg error:', error);
-                        reject(error);
-                    }
-                    else {
-                        resolve(undefined);
-                    }
-                });
+            const filter = 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000';
+            await execFileAsync('ffmpeg', ['-i', tempFile, '-vf', filter, outputFile]).catch((error) => {
+                console.error('FFmpeg error:', error);
+                throw error;
             });
             if (!fs.existsSync(outputFile)) {
                 throw new Error('Sticker creation failed');

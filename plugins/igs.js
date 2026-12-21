@@ -1,10 +1,27 @@
 import config from '../config.js';
 import { normalizeInstagramUrl, withInstagramMedia } from '../lib/instagramDownload.js';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
 import webp from 'node-webpmux';
 import crypto from 'crypto';
+
+const execFileAsync = promisify(execFile);
+
+function encodeSticker(input, output, filter, { seconds, quality, bitrate, muxingQueueSize }) {
+    const args = ['-y', '-i', input];
+    if (seconds)
+        args.push('-t', seconds);
+    args.push('-vf', filter, '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', quality, '-compression_level', '6');
+    if (bitrate)
+        args.push('-b:v', bitrate);
+    if (muxingQueueSize)
+        args.push('-max_muxing_queue_size', muxingQueueSize);
+    args.push(output);
+    return execFileAsync('ffmpeg', args);
+}
+
 async function convertBufferToStickerWebp(inputBuffer, isAnimated, cropSquare) {
     const tmpDir = path.join(process.cwd(), 'temp');
     if (!fs.existsSync(tmpDir))
@@ -13,11 +30,9 @@ async function convertBufferToStickerWebp(inputBuffer, isAnimated, cropSquare) {
     const tempInput = isAnimated ? `${tempInputBase}.mp4` : `${tempInputBase}.jpg`;
     const tempOutput = path.join(tmpDir, `igs_out_${Date.now()}_${Math.random().toString(36).slice(2)}.webp`);
     fs.writeFileSync(tempInput, inputBuffer);
-    const filesToDelete = [];
     const scheduleDelete = (p) => {
         if (!p)
             return;
-        filesToDelete.push(p);
         setTimeout(() => {
             try {
                 fs.unlinkSync(p);
@@ -25,50 +40,25 @@ async function convertBufferToStickerWebp(inputBuffer, isAnimated, cropSquare) {
             catch { }
         }, 5000);
     };
-    const vfCropSquareImg = "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512";
-    const vfPadSquareImg = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000";
-    let ffmpegCommand;
-    if (isAnimated) {
-        const isLargeVideo = inputBuffer.length > (5 * 1024 * 1024);
-        if (cropSquare) {
-            if (isLargeVideo) {
-                ffmpegCommand = `ffmpeg -y -i "${tempInput}" -t 2 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 30 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput}"`;
-            }
-            else {
-                ffmpegCommand = `ffmpeg -y -i "${tempInput}" -t 3 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=12" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 50 -compression_level 6 -b:v 150k -max_muxing_queue_size 1024 "${tempOutput}"`;
-            }
-        }
-        else {
-            if (isLargeVideo) {
-                ffmpegCommand = `ffmpeg -y -i "${tempInput}" -t 2 -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 35 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput}"`;
-            }
-            else {
-                ffmpegCommand = `ffmpeg -y -i "${tempInput}" -t 3 -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,fps=12" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 45 -compression_level 6 -b:v 150k -max_muxing_queue_size 1024 "${tempOutput}"`;
-            }
-        }
-    }
-    else {
-        const vf = `${cropSquare ? vfCropSquareImg : vfPadSquareImg},format=rgba`;
-        ffmpegCommand = `ffmpeg -y -i "${tempInput}" -vf "${vf}" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 20 -compression_level 6 "${tempOutput}"`;
-    }
-    await new Promise((resolve, reject) => {
-        exec(ffmpegCommand, (error) => {
-            if (error)
-                return reject(error);
-            resolve(undefined);
-        });
+    const filter = cropSquare
+        ? 'crop=min(iw\\,ih):min(iw\\,ih),scale=512:512'
+        : 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000';
+    const compressVideo = (output, large) => encodeSticker(tempInput, output, `${filter},fps=${large ? 8 : 12}`, {
+        seconds: large ? '2' : '3',
+        quality: large ? (cropSquare ? '30' : '35') : (cropSquare ? '50' : '45'),
+        bitrate: large ? '100k' : '150k',
+        muxingQueueSize: '1024'
     });
+    if (isAnimated)
+        await compressVideo(tempOutput, inputBuffer.length > 5 * 1024 * 1024);
+    else
+        await encodeSticker(tempInput, tempOutput, `${filter},format=rgba`, { quality: '20' });
     let webpBuffer = fs.readFileSync(tempOutput);
     scheduleDelete(tempOutput);
     if (isAnimated && webpBuffer.length > 1000 * 1024) {
         try {
             const tempOutput2 = path.join(tmpDir, `igs_out2_${Date.now()}_${Math.random().toString(36).slice(2)}.webp`);
-            const harsherCmd = cropSquare
-                ? `ffmpeg -y -i "${tempInput}" -t 2 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 30 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput2}"`
-                : `ffmpeg -y -i "${tempInput}" -t 2 -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 35 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput2}"`;
-            await new Promise((resolve, reject) => {
-                exec(harsherCmd, (error) => error ? reject(error) : resolve(undefined));
-            });
+            await compressVideo(tempOutput2, true);
             if (fs.existsSync(tempOutput2)) {
                 webpBuffer = fs.readFileSync(tempOutput2);
                 scheduleDelete(tempOutput2);
@@ -95,9 +85,11 @@ async function convertBufferToStickerWebp(inputBuffer, isAnimated, cropSquare) {
             const vfSmall = cropSquare
                 ? `crop=min(iw\\,ih):min(iw\\,ih),scale=320:320${isAnimated ? ',fps=8' : ''}`
                 : `scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=#00000000${isAnimated ? ',fps=8' : ''}`;
-            const cmdSmall = `ffmpeg -y -i "${tempInput}" ${isAnimated ? '-t 2' : ''} -vf "${vfSmall}" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality ${isAnimated ? 28 : 65} -compression_level 6 -b:v 80k -max_muxing_queue_size 1024 "${tempOutput3}"`;
-            await new Promise((resolve, reject) => {
-                exec(cmdSmall, (error) => error ? reject(error) : resolve(undefined));
+            await encodeSticker(tempInput, tempOutput3, vfSmall, {
+                seconds: isAnimated ? '2' : undefined,
+                quality: isAnimated ? '28' : '65',
+                bitrate: '80k',
+                muxingQueueSize: '1024'
             });
             if (fs.existsSync(tempOutput3)) {
                 const smallWebp = fs.readFileSync(tempOutput3);
@@ -132,10 +124,7 @@ async function forceMiniSticker(inputBuffer, isVideo, cropSquare) {
     const vf = cropSquare
         ? `crop=min(iw\\,ih):min(iw\\,ih),scale=256:256${isVideo ? ',fps=6' : ''}`
         : `scale=256:256:force_original_aspect_ratio=decrease,pad=256:256:(ow-iw)/2:(oh-ih)/2:color=#00000000${isVideo ? ',fps=6' : ''}`;
-    const cmd = `ffmpeg -y -i "${tempInput}" ${isVideo ? '-t 2' : ''} -vf "${vf}" -c:v libwebp -preset default -loop 0 -pix_fmt yuva420p -quality 10 -compression_level 6 -b:v 40k "${tempOutput}"`;
-    await new Promise((resolve, reject) => {
-        exec(cmd, (error) => error ? reject(error) : resolve(undefined));
-    });
+    await encodeSticker(tempInput, tempOutput, vf, { seconds: isVideo ? '2' : undefined, quality: '10', bitrate: '40k' });
     if (!fs.existsSync(tempOutput)) {
         try {
             fs.unlinkSync(tempInput);

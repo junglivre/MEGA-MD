@@ -1,9 +1,9 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'path';
 import fs from 'fs';
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const WA_LIMIT = 60000;
 function getQuoted(message) {
     return message?.message?.extendedTextMessage?.contextInfo?.quotedMessage || null;
@@ -59,15 +59,13 @@ export default {
         fs.mkdirSync(tempDir, { recursive: true });
         const id = Date.now();
         try {
-            let cmd;
             if (hasDoc && quoted) {
                 // Download document
                 const msgObj = { message: { documentMessage: quoted.documentMessage } };
                 const buf = await downloadMediaMessage(msgObj, 'buffer', {});
                 const tmpFile = path.join(tempDir, `wc_in_${id}.txt`);
                 fs.writeFileSync(tmpFile, buf);
-                cmd = `python3 "${scriptPath}" --file "${tmpFile}"`;
-                const { stdout } = await execAsync(cmd, { timeout: 30000 });
+                const { stdout } = await execFileAsync('python3', [scriptPath, '--file', tmpFile], { timeout: 30000 });
                 try {
                     fs.unlinkSync(tmpFile);
                 }
@@ -81,8 +79,7 @@ export default {
             else {
                 const tmpFile = path.join(tempDir, `wc_in_${id}.txt`);
                 fs.writeFileSync(tmpFile, textInput);
-                cmd = `python3 "${scriptPath}" --file "${tmpFile}"`;
-                const { stdout } = await execAsync(cmd, { timeout: 30000 });
+                const { stdout } = await execFileAsync('python3', [scriptPath, '--file', tmpFile], { timeout: 30000 });
                 try {
                     fs.unlinkSync(tmpFile);
                 }

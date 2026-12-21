@@ -1,7 +1,7 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 export default {
     command: 'sysinfo',
     aliases: ['system', 'serverstats', 'serverinfo'],
@@ -24,7 +24,7 @@ export default {
             // Disk via df (fallback to N/A if not available)
             let diskTotal = 'N/A', diskUsed = 'N/A', diskFree = 'N/A', diskPct = 'N/A';
             try {
-                const diskOut = (await execAsync('df -h /')).stdout.trim();
+                const diskOut = (await execFileAsync('df', ['-h', '/'])).stdout.trim();
                 const diskVals = diskOut.split('\n')[1]?.split(/\s+/) || [];
                 diskTotal = diskVals[1] || 'N/A';
                 diskUsed = diskVals[2] || 'N/A';

@@ -1,69 +1,7 @@
-import config from '../config.js';
 import { normalizeInstagramUrl, withInstagramMedia } from '../lib/instagramDownload.js';
-import { exec } from 'child_process';
 import fs from 'fs';
-import path from 'path';
-import webp from 'node-webpmux';
 import crypto from 'crypto';
 import { stickercropFromBuffer } from './sticker.js';
-async function _convertBufferToStickerWebp(inputBuffer, isAnimated, cropSquare) {
-    const tmpDir = path.join(process.cwd(), 'temp');
-    if (!fs.existsSync(tmpDir))
-        fs.mkdirSync(tmpDir, { recursive: true });
-    const tempInputBase = path.join(tmpDir, `igs_${Date.now()}_${Math.random().toString(36).slice(2)}`);
-    const tempInput = isAnimated ? `${tempInputBase}.mp4` : `${tempInputBase}.jpg`;
-    const tempOutput = path.join(tmpDir, `igs_out_${Date.now()}_${Math.random().toString(36).slice(2)}.webp`);
-    fs.writeFileSync(tempInput, inputBuffer);
-    const scheduleDelete = (p) => {
-        if (!p)
-            return;
-        setTimeout(() => {
-            try {
-                fs.unlinkSync(p);
-            }
-            catch { }
-        }, 5000);
-    };
-    const vfCropSquareImg = "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512";
-    const vfPadSquareImg = "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000";
-    let ffmpegCommand;
-    if (isAnimated) {
-        const isLargeVideo = inputBuffer.length > (5 * 1024 * 1024);
-        if (cropSquare) {
-            ffmpegCommand = isLargeVideo
-                ? `ffmpeg -y -i "${tempInput}" -t 2 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 30 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput}"`
-                : `ffmpeg -y -i "${tempInput}" -t 3 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=12" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 50 -compression_level 6 -b:v 150k -max_muxing_queue_size 1024 "${tempOutput}"`;
-        }
-        else {
-            ffmpegCommand = isLargeVideo
-                ? `ffmpeg -y -i "${tempInput}" -t 2 -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 35 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput}"`
-                : `ffmpeg -y -i "${tempInput}" -t 3 -vf "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,fps=12" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 45 -compression_level 6 -b:v 150k -max_muxing_queue_size 1024 "${tempOutput}"`;
-        }
-    }
-    else {
-        const vf = `${cropSquare ? vfCropSquareImg : vfPadSquareImg},format=rgba`;
-        ffmpegCommand = `ffmpeg -y -i "${tempInput}" -vf "${vf}" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 40 -compression_level 6 "${tempOutput}"`;
-    }
-    await new Promise((resolve, reject) => {
-        exec(ffmpegCommand, (error) => error ? reject(error) : resolve(undefined));
-    });
-    const webpBuffer = fs.readFileSync(tempOutput);
-    scheduleDelete(tempOutput);
-    scheduleDelete(tempInput);
-    const img = new webp.Image();
-    await img.load(webpBuffer);
-    const json = {
-        'sticker-pack-id': crypto.randomBytes(32).toString('hex'),
-        'sticker-pack-name': config.packname || 'MegaBot',
-        'emojis': ['📸']
-    };
-    const exifAttr = Buffer.from([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00]);
-    const jsonBuffer = Buffer.from(JSON.stringify(json), 'utf8');
-    const exif = Buffer.concat([exifAttr, jsonBuffer]);
-    exif.writeUIntLE(jsonBuffer.length, 14, 4);
-    img.exif = exif;
-    return await img.save(null);
-}
 export default {
     command: 'igsc',
     aliases: ['igstickercrop', 'instacrop'],

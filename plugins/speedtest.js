@@ -1,6 +1,6 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 export default {
     command: 'speedtest',
     aliases: ['speed', 'netspeed'],
@@ -15,7 +15,7 @@ export default {
             ...channelInfo
         }, { quoted: message });
         try {
-            const { stdout, stderr } = await execAsync('python3 lib/speed.py', { timeout: 120000 });
+            const { stdout, stderr } = await execFileAsync('python3', ['lib/speed.py'], { timeout: 120000 });
             const result = (stdout || stderr || '').trim();
             if (!result) {
                 return await sock.sendMessage(chatId, {

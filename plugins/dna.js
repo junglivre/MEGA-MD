@@ -1,9 +1,9 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'path';
 import fs from 'fs';
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 function getQuoted(message) {
     return message?.message?.extendedTextMessage?.contextInfo?.quotedMessage || null;
 }
@@ -85,16 +85,10 @@ export default {
                     inputBuffer = Buffer.from(textInput, 'utf8');
                     sourceLabel = `text (${inputBuffer.length} bytes)`;
                 }
-                // Write input to temp file
-                const inFile = path.join(tempDir, `dna_in_${id}.bin`);
                 const outFile = path.join(tempDir, `dna_out_${id}.txt`);
-                fs.writeFileSync(inFile, inputBuffer);
                 await sock.sendMessage(chatId, { text: `🧬 ${t('p.dna.encoding')}`, ...channelInfo }, { quoted: message });
-                // Encode the base64 of the file
                 const b64 = inputBuffer.toString('base64');
-                const b64File = path.join(tempDir, `dna_b64_${id}.txt`);
-                fs.writeFileSync(b64File, b64);
-                const result = await execAsync(`"${binPath}" encode "${b64}"`, { timeout: 30000, maxBuffer: 50 * 1024 * 1024 });
+                const result = await execFileAsync(binPath, ['encode', b64], { timeout: 30000, maxBuffer: 50 * 1024 * 1024 });
                 const dnaResult = result.stdout.trim();
                 fs.writeFileSync(outFile, dnaResult);
                 await sock.sendMessage(chatId, {
@@ -107,12 +101,10 @@ export default {
                         `_${t('p.dna.replyToRestore')}_`,
                     ...channelInfo
                 }, { quoted: message });
-                // Cleanup
-                for (const f of [inFile, outFile, b64File])
-                    try {
-                        fs.unlinkSync(f);
-                    }
-                    catch { }
+                try {
+                    fs.unlinkSync(outFile);
+                }
+                catch { }
             }
             else {
                 // DECODE
@@ -141,7 +133,7 @@ export default {
                 }
                 const cleanDna = dnaInput.replace(/\s/g, '');
                 await sock.sendMessage(chatId, { text: `🔬 ${t('p.dna.decoding')}`, ...channelInfo }, { quoted: message });
-                const { stdout, stderr } = await execAsync(`"${binPath}" decode "${cleanDna}"`, { timeout: 30000, maxBuffer: 50 * 1024 * 1024 });
+                const { stdout, stderr } = await execFileAsync(binPath, ['decode', cleanDna], { timeout: 30000, maxBuffer: 50 * 1024 * 1024 });
                 if (stderr && !stdout) {
                     return await sock.sendMessage(chatId, { text: `❌ ${stderr.trim()}`, ...channelInfo }, { quoted: message });
                 }
