@@ -36,6 +36,7 @@ Todas as mudanças relevantes do MEGA-MD são registradas neste arquivo. O forma
 
 ### Changed
 
+- Baileys 7.2.4 sem mudança no formato da sessão. `.meme` e `.shayari` agora mostram os próximos comandos em texto, no lugar dos botões legados.
 - Conversores de mídia e utilitários chamam os programas diretamente. `.update` aplica apenas avanços compatíveis no Git, preserva arquivos locais e não reinicia os outros serviços do PM2.
 - `.lb`, `.sf` e `.lastfm` usam o novo card inspirado no PyMouse, com capa panorâmica, fundo com desfoque progressivo e avatar com a inicial do usuário.
 - Removida a flag `--mobile` do `index.js`; ela só abortava o pareamento por código, porque a API mobile do Baileys não existe mais.

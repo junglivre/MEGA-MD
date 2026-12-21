@@ -46,7 +46,7 @@
   "author": "Qasim Ali",
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "^7.2.2",
+    "@whiskeysockets/baileys": "7.2.4",
     "acrcloud": "^1.4.0",
     "api-qasim": "3.2.10",
     "awesome-phonenumber": "^5.9.0",
@@ -90,6 +90,6 @@
     "protobufjs@7.6.6": true,
     "better-sqlite3@12.11.1": true,
     "sharp@0.35.5": true,
-    "@whiskeysockets/baileys@7.0.0-rc14": true
+    "@whiskeysockets/baileys@7.2.4": true
   }
 }

@@ -2,7 +2,7 @@ export default {
     command: 'meme',
     aliases: ['cheems', 'memes'],
     category: 'fun',
-    description: 'Get a random cheems meme with buttons for another meme or joke',
+    description: 'Get a random cheems meme',
     usage: '.meme',
     async handler(sock, message, args, context) {
         const chatId = context.chatId || message.key.remoteJid;
@@ -14,15 +14,12 @@ export default {
             const contentType = res.headers.get('content-type');
             if (contentType && contentType.includes('image')) {
                 const imageBuffer = Buffer.from(await res.arrayBuffer());
-                const buttons = [
-                    { buttonId: '.meme', buttonText: { displayText: `🎭 ${t('p.meme.anotherMemeBtn')}` }, type: 1 },
-                    { buttonId: '.joke', buttonText: { displayText: `😄 ${t('p.meme.jokeBtn')}` }, type: 1 }
-                ];
+                const prefix = context.config?.prefix || '.';
                 await sock.sendMessage(chatId, {
                     image: imageBuffer,
-                    caption: `🐕 > ${t('p.meme.caption')}`,
-                    buttons,
-                    headerType: 1
+                    caption: `🐕 > ${t('p.meme.caption')}\n\n` +
+                        `🎭 ${t('p.meme.anotherMemeBtn')}: \`${prefix}meme\`\n` +
+                        `😄 ${t('p.meme.jokeBtn')}: \`${prefix}joke\``
                 }, { quoted: message });
             }
             else {

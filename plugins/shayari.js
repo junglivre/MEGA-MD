@@ -13,14 +13,10 @@ export default {
             if (!data || !data.result) {
                 throw new Error('Invalid response from API');
             }
-            const buttons = [
-                { buttonId: '.shayari', buttonText: { displayText: t('p.shayari.buttonShayari') }, type: 1 },
-                { buttonId: '.roseday', buttonText: { displayText: t('p.shayari.buttonRoseDay') }, type: 1 }
-            ];
+            const prefix = context.config?.prefix || '.';
             await sock.sendMessage(chatId, {
-                text: data.result,
-                buttons,
-                headerType: 1
+                text: `${data.result}\n\n${t('p.shayari.buttonShayari')}: \`${prefix}shayari\`\n` +
+                    `${t('p.shayari.buttonRoseDay')}: \`${prefix}roseday\``
             }, { quoted: message });
         }
         catch (error) {
