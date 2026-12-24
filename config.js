@@ -49,6 +49,7 @@ const config = {
         : -1,
     groupInviteGuardEnabled: process.env.GROUP_INVITE_GUARD !== 'false',
     groupInviteGuardMessage: process.env.GROUP_INVITE_GUARD_MESSAGE || defaultGroupInviteGuardMessage,
+    helpAutoDelete: process.env.HELP_AUTO_DELETE !== 'false',
     // Links
     channelLink: process.env.CHANNEL_LINK || 'https://whatsapp.com/channel/0029VagJIAr3bbVBCpEkAM07',
     updateZipUrl: process.env.UPDATE_URL || 'https://github.com/junglivre/MEGA-MD/archive/refs/heads/main.zip',

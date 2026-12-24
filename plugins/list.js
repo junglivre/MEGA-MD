@@ -14,6 +14,7 @@ import config from '../config.js';
  *                                                                           *
  *****************************************************************************/
 import commandHandler from '../lib/commandHandler.js';
+import { rememberCommandHelp } from '../lib/commandHelp.js';
 import { getConfiguredPrefix, replaceCommandPrefix, translateCategory, translateCommandDescription } from '../lib/i18n.js';
 function formatTime() {
     const now = new Date();
@@ -207,7 +208,8 @@ export default {
             if (translated !== category)
                 text = text.replaceAll(`*${category.toUpperCase()}*`, `*${translated.toUpperCase()}*`);
         }
-        await sock.sendMessage(chatId, { text, ...channelInfo }, { quoted: message });
+        const menu = await sock.sendMessage(chatId, { text, ...channelInfo }, { quoted: message });
+        rememberCommandHelp(sock, chatId, menu);
     }
 };
 /*****************************************************************************

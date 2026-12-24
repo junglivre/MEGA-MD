@@ -22,7 +22,7 @@ vi.mock('../../plugins/antispam.js', () => ({ handleAntiSpam: vi.fn(async () => 
 vi.mock('../../plugins/schedule.js', () => ({ startSchedulerEngine: vi.fn(() => {}) }));
 vi.mock('../../lib/isBanned.js', () => ({ isBanned: vi.fn(async () => false) }));
 vi.mock('../../lib/index.js', () => ({ isSudo: vi.fn(async () => false) }));
-vi.mock('../../config.js', () => ({ default: { ownerNumber: '923001234567@s.whatsapp.net', prefixes: ['.'], botName: 'MEGA Bot', botMode: 'public' } }));
+vi.mock('../../config.js', () => ({ default: { ownerNumber: '923001234567@s.whatsapp.net', prefixes: ['.'], botName: 'MEGA Bot', botMode: 'public', helpAutoDelete: true } }));
 vi.mock('../../plugins/welcome.js', () => ({ handleJoinEvent: vi.fn(async () => {}), handleWelcome: vi.fn(async () => {}) }));
 vi.mock('../../plugins/goodbye.js', () => ({ default: { handleLeaveEvent: vi.fn(async () => {}) } }));
 vi.mock('../../plugins/promote.js', () => ({ default: { handlePromotionEvent: vi.fn(async () => {}) } }));
@@ -139,6 +139,95 @@ describe('handleMessages', () => {
                 expect(run).toHaveBeenCalledWith(sock, message, ['on'], expect.objectContaining({ senderId }));
             else
                 expect(run).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('.help cleanup', () => {
+        const group = '120363000000000001@g.us';
+        const otherGroup = '120363000000000002@g.us';
+        const owner = '923001234567@s.whatsapp.net';
+        const send = (text, chatId = group, senderId = owner, fromMe = false) => handleMessages(sock, {
+            messages: [createMockMessage({ text, chatId, senderId, fromMe })],
+            type: 'notify'
+        });
+
+        beforeAll(async () => {
+            const { default: chatbot } = await import('../../plugins/chatbot.js');
+            const { default: menu } = await import('../../plugins/list.js');
+            const { default: dispatcher } = await import('../../lib/commandHandler.js');
+            dispatcher.registerCommand(chatbot);
+            dispatcher.registerCommand(menu);
+            dispatcher.registerCommand({
+                command: 'helpcleanupnext',
+                description: 'Test command',
+                async handler(socket, _message, _args, { chatId }) {
+                    await socket.sendMessage(chatId, { text: 'Command complete' });
+                }
+            });
+        });
+
+        const menuKey = { remoteJid: group, fromMe: true, id: 'full-help' };
+        async function sendHelp(senderId) {
+            sock.sendMessage.mockResolvedValueOnce({ key: menuKey });
+            await send('.help', group, senderId);
+            expect(sock.sendMessage).toHaveBeenCalledWith(group, expect.objectContaining({
+                text: expect.stringContaining('.helpcleanupnext')
+            }), expect.anything());
+        }
+
+        it('deletes the full menu after the next successful command in its group', async () => {
+            await sendHelp('923003333333@s.whatsapp.net');
+            await send('mensagem comum');
+            await send('.unknownhelpcommand');
+            await send('.chatbot on', group, '923001111111@s.whatsapp.net');
+            await send('.helpcleanupnext', otherGroup);
+            await send('.helpcleanupnext'); // Same user is still on cooldown.
+            expect(sock._sent.some(({ content }) => content.delete)).toBe(false);
+
+            await send('.helpcleanupnext', group, '923001111111@s.whatsapp.net');
+            const commandResult = { jid: group, content: { text: 'Command complete' }, opts: undefined };
+            expect(sock._sent.slice(-2)).toEqual([
+                commandResult,
+                { jid: group, content: { delete: menuKey }, opts: undefined }
+            ]);
+            await send('.helpcleanupnext', group, '923002222222@s.whatsapp.net');
+            expect(sock._sent.filter(({ content }) => content.delete)).toHaveLength(1);
+        });
+
+        it('keeps the help when auto-delete is off', async () => {
+            const { default: config } = await import('../../config.js');
+            config.helpAutoDelete = false;
+            try {
+                await sendHelp('923004444444@s.whatsapp.net');
+                await send('.helpcleanupnext', group, '923004444444@s.whatsapp.net');
+                expect(sock._lastMessage()?.content.text).toBe('Command complete');
+                expect(sock._sent.some(({ content }) => content.delete)).toBe(false);
+            }
+            finally {
+                config.helpAutoDelete = true;
+            }
+        });
+
+        it('retains the chatbot setup and single-command help', async () => {
+            const senderId = '923005555555@s.whatsapp.net';
+            vi.useFakeTimers();
+            try {
+                sock.presenceSubscribe = vi.fn(async () => {});
+                sock.sendPresenceUpdate = vi.fn(async () => {});
+                const dispatch = send('.chatbot', group, senderId, true);
+                await vi.runAllTimersAsync();
+                await dispatch;
+                expect(sock._lastMessage()?.content.text).toContain('.chatbot on');
+            }
+            finally {
+                vi.useRealTimers();
+            }
+            await send('.help helpcleanupnext', group, senderId);
+            expect(sock._lastMessage()?.content.text).toContain('INFORMAÇÕES DO COMANDO');
+            expect(sock._lastMessage()?.content.text).toContain('.helpcleanupnext');
+            await send('.helpcleanupnext', group, senderId);
+            expect(sock._lastMessage()?.content.text).toBe('Command complete');
+            expect(sock._sent.some(({ content }) => content.delete)).toBe(false);
         });
     });
 

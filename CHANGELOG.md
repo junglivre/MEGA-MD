@@ -36,6 +36,7 @@ Todas as mudanças relevantes do MEGA-MD são registradas neste arquivo. O forma
 
 ### Changed
 
+- O menu completo de `.help`/`.menu` some após o próximo comando na mesma conversa. `HELP_AUTO_DELETE=false` mantém o menu no chat.
 - O dono do bot pode configurar `.chatbot` em grupos mesmo quando nem ele nem o bot são administradores. As permissões dos outros membros não mudaram.
 - O histórico SQLite grava os lotes recebidos em uma transação, sem comprimir mensagens pequenas. Mantém o limite de 70 mensagens por chat e lê o histórico já salvo.
 - Baileys 7.2.4 sem mudança no formato da sessão. `.meme` e `.shayari` agora mostram os próximos comandos em texto, no lugar dos botões legados.
