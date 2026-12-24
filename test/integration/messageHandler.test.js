@@ -12,7 +12,10 @@ vi.mock('../../lib/antibadword.js', () => ({ handleBadwordDetection: vi.fn(async
 vi.mock('../../plugins/antilink.js', () => ({ handleLinkDetection: vi.fn(async () => {}) }));
 vi.mock('../../plugins/antitag.js', () => ({ handleTagDetection: vi.fn(async () => {}) }));
 vi.mock('../../plugins/mention.js', () => ({ handleMentionDetection: vi.fn(async () => {}) }));
-vi.mock('../../plugins/chatbot.js', () => ({ handleChatbotResponse: vi.fn(async () => {}) }));
+vi.mock('../../plugins/chatbot.js', async (importOriginal) => ({
+    ...await importOriginal(),
+    handleChatbotResponse: vi.fn(async () => {})
+}));
 vi.mock('../../plugins/tictactoe.js', () => ({ handleTicTacToeMove: vi.fn(async () => {}), default: { command: 'tictactoe', handler: vi.fn(), aliases: ['ttt'], category: 'games', description: 'test' } }));
 vi.mock('../../plugins/autoreply.js', () => ({ handleAutoReply: vi.fn(async () => false) }));
 vi.mock('../../plugins/antispam.js', () => ({ handleAntiSpam: vi.fn(async () => false), invalidateGroupCache: vi.fn(() => {}) }));
@@ -100,6 +103,43 @@ describe('handleMessages', () => {
 
     it('does not crash on malformed message structure', async () => {
         await expect(handleMessages(sock, { messages: [{ key: {} }], type: 'notify' })).resolves.not.toThrow();
+    });
+
+    describe('.chatbot permissions', () => {
+        const owner = '923001234567@s.whatsapp.net';
+        const admin = '923009999999@s.whatsapp.net';
+        const member = '923001111111@s.whatsapp.net';
+        const bot = '923000000000@s.whatsapp.net';
+        const run = vi.fn(async () => {});
+
+        beforeAll(async () => {
+            const { default: chatbot } = await import('../../plugins/chatbot.js');
+            const { default: dispatcher } = await import('../../lib/commandHandler.js');
+            dispatcher.registerCommand({ ...chatbot, handler: run });
+        });
+
+        it.each([
+            ['allows the owner with neither account a group admin', owner, false, true],
+            ['still allows a group admin when the bot is admin', admin, true, true],
+            ['still requires bot admin for other group admins', admin, false, false],
+            ['rejects ordinary members even when the bot is admin', member, true, false]
+        ])('%s', async (_name, senderId, botAdmin, allowed) => {
+            sock.groupMetadata.mockResolvedValue({
+                participants: [
+                    { id: owner, admin: null },
+                    { id: admin, admin: 'admin' },
+                    { id: member, admin: null },
+                    { id: bot, admin: botAdmin ? 'admin' : null }
+                ]
+            });
+            const message = createMockMessage({ text: '.chatbot on', senderId });
+            await handleMessages(sock, { messages: [message], type: 'notify' });
+
+            if (allowed)
+                expect(run).toHaveBeenCalledWith(sock, message, ['on'], expect.objectContaining({ senderId }));
+            else
+                expect(run).not.toHaveBeenCalled();
+        });
     });
 
     describe('adminOnly commands when the bot is not a group admin', () => {

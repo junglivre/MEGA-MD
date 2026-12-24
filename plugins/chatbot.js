@@ -461,6 +461,7 @@ export default {
     usage: '.chatbot <on|off|command-replies [on|off]>',
     groupOnly: true,
     adminOnly: true,
+    ownerBypassesBotAdmin: true,
     async handler(sock, message, args, context) {
         const chatId = context.chatId || message.key.remoteJid;
         const senderId = context.senderId || message.key.participant || message.key.remoteJid;
